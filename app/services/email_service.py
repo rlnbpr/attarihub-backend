@@ -18,10 +18,10 @@ def send_login_email(email: str, raw_token: str) -> None:
         raise EmailNotConfigured("RESEND_API_KEY تنظیم نشده است")
 
     text = (
-        "کد ورود شما به AttariHub:\n\n"
+        "کد تایید ۶ رقمی شما به AttariHub:\n\n"
         f"{raw_token}\n\n"
         "این کد ۱۵ دقیقه اعتبار دارد و یک‌بار مصرف است.\n"
-        "اگر شما درخواست ورود نداده‌اید، این ایمیل را نادیده بگیرید.\n"
+        "اگر شما درخواست کد نداده‌اید، این ایمیل را نادیده بگیرید.\n"
     )
     payload = {
         "from": settings.resend_from_email,

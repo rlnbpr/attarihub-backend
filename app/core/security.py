@@ -16,7 +16,8 @@ def hash_token(token: str) -> str:
 
 
 def generate_login_token() -> str:
-    return secrets.token_urlsafe(32)
+    """Generate a 6-digit OTP code for email login/registration."""
+    return f"{secrets.randbelow(1_000_000):06d}"
 
 
 def hash_password(password: str) -> str:
