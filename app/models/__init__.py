@@ -17,4 +17,5 @@ from app.models.entities import (  # noqa: F401
     ShopSetting,
     Tenant,
     TenantStatus,
+    CustomerAddress,
 )

@@ -34,6 +34,35 @@ def list_products(db: Session = Depends(get_db), tenant: Tenant = Depends(get_te
     ]
 
 
+@router.get("/products/search", response_model=list[ProductPublicOut])
+def search_products(
+    q: str,
+    limit: int | None = None,
+    db: Session = Depends(get_db),
+    tenant: Tenant = Depends(get_tenant),
+):
+    """جست‌وجوی محصولات در نام و توضیحات با SQL LIKE.
+
+    Query params:
+      q     - عبارت جست‌وجو (نام یا توضیحات)
+      limit - حداکثر تعداد نتایج (اختیاری)
+    """
+    results = catalog_service.search_products(db, tenant.id, q, limit=limit)
+    return [
+        ProductPublicOut(
+            id=p.id,
+            name=p.name,
+            slug=p.slug,
+            description=p.description,
+            unit_label=p.unit_label,
+            price_toman=p.price_toman,
+            image_url=p.image_url,
+            is_available=p.stock_quantity > 0,
+        )
+        for p in results
+    ]
+
+
 @router.get("/products/{slug}", response_model=ProductPublicOut)
 def get_product(slug: str, db: Session = Depends(get_db), tenant: Tenant = Depends(get_tenant)):
     from fastapi import HTTPException

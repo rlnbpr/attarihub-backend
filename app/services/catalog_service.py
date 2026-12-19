@@ -1,6 +1,6 @@
 import json
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.utils import slugify
@@ -34,6 +34,45 @@ def list_active_products(db: Session, tenant_id: int) -> list[Product]:
             .order_by(Product.sort_order, Product.id)
         )
     )
+
+
+def _like_pattern(term: str) -> str:
+    """Build a SQL LIKE pattern, escaping wildcard characters in the user term."""
+    escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+def search_products(
+    db: Session,
+    tenant_id: int,
+    query: str,
+    limit: int | None = None,
+) -> list[Product]:
+    """جست‌وجوی محصولات فعال و غیرحذف‌شده در نام و توضیحات با LIKE (BR-…).
+
+    الگوی LIKE «%<term>%» به نام و توضیحات هر دو اعمال می‌شود و کاراکترهای
+    نویز LIKE (٪ و _) در کمپین کاربر escape می‌شوند تا نتیجه غیرمنتظره نباشد.
+    """
+    term = (query or "").strip()
+    if not term:
+        return []
+    pattern = _like_pattern(term)
+    stmt = (
+        select(Product)
+        .where(
+            Product.tenant_id == tenant_id,
+            Product.is_active.is_(True),
+            Product.is_deleted.is_(False),
+            or_(
+                Product.name.ilike(pattern),
+                Product.description.ilike(pattern),
+            ),
+        )
+        .order_by(Product.sort_order, Product.id)
+    )
+    if limit is not None and limit > 0:
+        stmt = stmt.limit(limit)
+    return list(db.scalars(stmt))
 
 
 def list_all_products(db: Session, tenant_id: int) -> list[Product]:

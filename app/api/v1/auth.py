@@ -13,8 +13,10 @@ from app.schemas.auth import (
     EmailRequestIn,
     EmailRequestOut,
     EmailVerifyIn,
+    LoginIn,
     PhoneLoginIn,
     RefreshIn,
+    RegisterCompleteIn,
     TokenPairOut,
 )
 from app.services import auth_service
@@ -45,6 +47,7 @@ def _issue_tokens(customer: Customer, tenant: Tenant) -> TokenPairOut:
 
 @router.post("/email/request", response_model=EmailRequestOut)
 def request_email(payload: EmailRequestIn, db: Session = Depends(get_db), tenant: Tenant = Depends(get_tenant)):
+    """درخواست کد ورود برای کاربر موجود."""
     try:
         _customer, raw_token = auth_service.request_email_login(db, tenant, payload.email)
     except ValueError as exc:
@@ -65,8 +68,50 @@ def request_email(payload: EmailRequestIn, db: Session = Depends(get_db), tenant
 
 @router.post("/email/verify", response_model=TokenPairOut)
 def verify_email(payload: EmailVerifyIn, db: Session = Depends(get_db), tenant: Tenant = Depends(get_tenant)):
+    """تأیید کد ورود و صدور توکن برای کاربر موجود."""
     try:
         customer = auth_service.verify_email_login(db, tenant, payload.email, payload.token)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _issue_tokens(customer, tenant)
+
+
+@router.post("/register/request", response_model=EmailRequestOut)
+def request_registration(payload: EmailRequestIn, db: Session = Depends(get_db), tenant: Tenant = Depends(get_tenant)):
+    """درخواست ثبت‌نام جدید: ارسال کد OTP به ایمیل."""
+    try:
+        _customer, raw_token = auth_service.request_email_registration(db, tenant, payload.email)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    settings = get_settings()
+    try:
+        send_login_email(payload.email.strip().lower(), raw_token)
+    except EmailNotConfigured:
+        if settings.auth_dev_expose_token and not settings.is_production:
+            logger.warning("Resend تنظیم نشده؛ توکن فقط برای توسعه برگردانده شد")
+            return EmailRequestOut(message="کد ثبت‌نام ساخته شد (حالت توسعه، Resend تنظیم نشده)", dev_token=raw_token)
+        raise HTTPException(status_code=503, detail="ارسال ایمیل پیکربندی نشده است") from None
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return EmailRequestOut()
+
+
+@router.post("/register/complete", response_model=TokenPairOut)
+def complete_registration(payload: RegisterCompleteIn, db: Session = Depends(get_db), tenant: Tenant = Depends(get_tenant)):
+    """تکمیل ثبت‌نام: تأیید OTP و تنظیم رمز عبور."""
+    try:
+        customer = auth_service.complete_registration(db, tenant, payload.email, payload.token, payload.password)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _issue_tokens(customer, tenant)
+
+
+@router.post("/login", response_model=TokenPairOut)
+def login_password(payload: LoginIn, db: Session = Depends(get_db), tenant: Tenant = Depends(get_tenant)):
+    """ورود با ایمیل و رمز عبور."""
+    try:
+        customer = auth_service.login_by_email_password(db, tenant, payload.email, payload.password)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return _issue_tokens(customer, tenant)

@@ -3,8 +3,12 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 import jwt
+from passlib.context import CryptContext
 
 from app.core.config import get_settings
+
+
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 
 def hash_token(token: str) -> str:
@@ -13,6 +17,14 @@ def hash_token(token: str) -> str:
 
 def generate_login_token() -> str:
     return secrets.token_urlsafe(32)
+
+
+def hash_password(password: str) -> str:
+    return pwd_context.hash(password)
+
+
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    return pwd_context.verify(plain_password, hashed_password)
 
 
 def create_customer_token(customer_id: int, tenant_slug: str, token_type: str = "access") -> str:

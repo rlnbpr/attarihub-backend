@@ -21,7 +21,7 @@ _DISCLAIMER_HONEY = (
 SAMPLE_PRODUCTS: list[dict] = [
     {
         "name": "عسل گون",
-        "slug": "asal-gon",
+        "slug": "عسل-گون",
         "unit_label": "شیشه ۱ کیلوگرمی",
         "price_toman": 1000000,
         "stock_quantity": 50,
@@ -41,7 +41,7 @@ SAMPLE_PRODUCTS: list[dict] = [
     },
     {
         "name": "عسل چهل گیاه",
-        "slug": "asal-chehel-giyah",
+        "slug": "عسل-چهل-گیاه",
         "unit_label": "شیشه ۱ کیلوگرمی",
         "price_toman": 1300000,
         "stock_quantity": 50,
@@ -62,7 +62,7 @@ SAMPLE_PRODUCTS: list[dict] = [
     },
     {
         "name": "عسل خشخاش",
-        "slug": "asal-khashkhash",
+        "slug": "عسل-خشخاش",
         "unit_label": "شیشه ۱ کیلوگرمی",
         "price_toman": 1800000,
         "stock_quantity": 50,
@@ -83,7 +83,7 @@ SAMPLE_PRODUCTS: list[dict] = [
     },
     {
         "name": "شربت سکنجبین",
-        "slug": "sharbat-sekanjebin",
+        "slug": "شربت-سکنجبین",
         "unit_label": "بطری ۱ لیتری",
         "price_toman": 300000,
         "stock_quantity": 50,
@@ -102,7 +102,7 @@ SAMPLE_PRODUCTS: list[dict] = [
     },
     {
         "name": "شربت جلاب",
-        "slug": "sharbat-jallab",
+        "slug": "شربت-جلاب",
         "unit_label": "بطری ۱ لیتری",
         "price_toman": 300000,
         "stock_quantity": 50,
@@ -121,7 +121,7 @@ SAMPLE_PRODUCTS: list[dict] = [
     },
     {
         "name": "رب سیب",
-        "slug": "rob-sib",
+        "slug": "رب-سیب",
         "unit_label": "بسته ۵۰۰ گرمی",
         "price_toman": 350000,
         "stock_quantity": 50,
@@ -140,7 +140,7 @@ SAMPLE_PRODUCTS: list[dict] = [
     },
     {
         "name": "رب به",
-        "slug": "rob-beh",
+        "slug": "رب-به",
         "unit_label": "بسته ۵۰۰ گرمی",
         "price_toman": 400000,
         "stock_quantity": 50,

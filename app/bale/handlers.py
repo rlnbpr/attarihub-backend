@@ -17,7 +17,7 @@ from app.services.bale_client import BaleClient
 from app.services.notify_service import notify_admins, notify_customer
 from app.services.tenant_service import get_default_tenant, shop_settings
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("bale.handlers")
 
 BTN_PRODUCTS = "🛍 مشاهده محصولات"
 BTN_CART = "🧺 سبد خرید من"
@@ -163,9 +163,15 @@ class BaleHandler:
         if product.stock_quantity > 0:
             rows.append([("➖", "qty:dec"), (f"تعداد: {qty}", "qty:noop"), ("➕", "qty:inc")])
             rows.append([("🧺 افزودن به سبد", "cart:add")])
+        if self._is_admin(bale_id):
+            rows.append([("✏️ ویرایش محصول", f"admin:edit:{product.id}")])
         rows.append([("🛍 مشاهده محصولات", "products:back")])
         markup = inline(rows)
         self._set_state(db, tenant.id, bale_id, "product_detail", {"slug": product.slug, "qty": qty})
+        logger.info(
+            "product_detail shown tenant_id=%s bale_id=%s product_id=%s slug=%s qty=%d is_admin=%s",
+            tenant.id, bale_id, product.id, product.slug, qty, self._is_admin(bale_id),
+        )
         image = product.image_url or ""
         # فقط عکس اینترنتی یا فایل بله قابل ارسال است؛ مسیر محلی وب (/assets/...) در بله نمایش داده نمی‌شود.
         if image and not message_id and (image.startswith("bale-file:") or image.startswith("http")):
@@ -181,6 +187,7 @@ class BaleHandler:
         products = catalog_service.list_active_products(db, tenant.id)
         if not products:
             self._edit_or_send(chat_id, message_id, "در حال حاضر محصولی برای نمایش وجود ندارد.")
+            logger.info("product_list empty tenant_id=%s chat_id=%s", tenant.id, chat_id)
             return
         rows: list[list[tuple[str, str]]] = []
         for p in products:
@@ -188,6 +195,7 @@ class BaleHandler:
             if p.stock_quantity <= 0:
                 label += " (ناموجود)"
             rows.append([(label, f"prod:{p.slug}")])
+        logger.info("product_list shown tenant_id=%s chat_id=%s product_count=%d", tenant.id, chat_id, len(products))
         self._edit_or_send(chat_id, message_id, "محصولات AttariHub را انتخاب کنید:", reply_markup=inline(rows))
 
     def _cart_text_and_markup(self, db: Session, tenant: Tenant, customer: Customer) -> tuple[str, dict]:
@@ -295,11 +303,17 @@ class BaleHandler:
         if text in ("/start", "/menu"):
             self._clear_state(db, tenant.id, bale_id)
             self._main_menu(chat_id, bale_id)
+            logger.info("menu opened tenant_id=%s bale_id=%s chat_id=%s", tenant.id, bale_id, chat_id)
             return
         if text in ("/cancel", BTN_CANCEL):
             self._clear_state(db, tenant.id, bale_id)
             self._main_menu(chat_id, bale_id, text="عملیات لغو شد.")
+            logger.info("cancel pressed tenant_id=%s bale_id=%s chat_id=%s", tenant.id, bale_id, chat_id)
             return
+
+        # دکمه‌های ناوبری اصلی منو باید هرگاه کلیک شوند، هر حالت قبلی را بازمی‌کنند
+        if text in (BTN_PRODUCTS, BTN_CART, BTN_ORDERS, BTN_ACCOUNT, BTN_SUPPORT, BTN_ADMIN):
+            self._clear_state(db, tenant.id, bale_id)
 
         state, data = self._get_state(db, tenant.id, bale_id)
         if state:
@@ -309,6 +323,7 @@ class BaleHandler:
 
         if text == BTN_PRODUCTS:
             self._show_product_list(db, tenant, chat_id)
+            logger.info("btn_products tenant_id=%s bale_id=%s chat_id=%s", tenant.id, bale_id, chat_id)
         elif text == BTN_CART:
             customer = self._require_customer(db, tenant, bale_id, chat_id)
             if customer:
@@ -357,6 +372,7 @@ class BaleHandler:
             self._clear_state(db, tenant.id, bale_id)
             ident = customer.email or customer.phone or ""
             self._send(chat_id, f"حساب شما متصل شد ✅ ({mask_identifier(ident)})\nاز این پس لازم نیست دوباره وارد کنید.")
+            logger.info("account_linked tenant_id=%s bale_id=%s customer_id=%s ident=%s", tenant.id, bale_id, customer.id, ident)
             # ادامه اقدام معلق
             if data.get("pending_product_slug"):
                 product = catalog_service.get_product_by_slug(db, tenant.id, data["pending_product_slug"])
@@ -445,6 +461,10 @@ class BaleHandler:
                 self._send(chat_id, str(exc))
                 return True
             self._clear_state(db, tenant.id, bale_id)
+            logger.info(
+                "receipt_submitted tenant_id=%s customer_id=%s order_number=%s desc=%s chat_id=%s",
+                tenant.id, customer.id, order_number, desc, chat_id,
+            )
             self._send(chat_id, "رسید شما ثبت شد و پس از تطبیق دستی ادمین، پرداخت تأیید می‌شود. 🙏")
             notify_admins(f"رسید پرداخت ثبت شد\nشماره سفارش: {order.order_number}\nمبلغ: {format_toman(order.grand_total_toman)}\nرسید: {desc}", client=self.client)
             return True
@@ -617,8 +637,21 @@ class BaleHandler:
             product = catalog_service.get_product_by_slug(db, tenant.id, slug)
             if product is None:
                 self._send(chat_id, "این محصول در دسترس نیست.")
+                logger.warning("product_not_found tenant_id=%s slug=%s bale_id=%s", tenant.id, slug, bale_id)
                 return
             self._show_product(db, tenant, bale_id, chat_id, product, qty=1, message_id=message_id)
+            return
+        if data.startswith("admin:edit:"):
+            if not self._is_admin(bale_id):
+                self._send(chat_id, "این بخش در دسترس نیست.")
+                return
+            pid = int(data.split(":")[-1])
+            product = catalog_service.get_product_by_id(db, tenant.id, pid, include_deleted=True)
+            if product is None:
+                self._send(chat_id, "محصول یافت نشد.")
+                return
+            logger.info("admin_edit_product bale_id=%s product_id=%s chat_id=%s", bale_id, pid, chat_id)
+            self._admin_product_view(db, tenant, bale_id, chat_id, product, message_id)
             return
         if data in ("qty:inc", "qty:dec"):
             _state, sdata = self._get_state(db, tenant.id, bale_id)
@@ -648,6 +681,10 @@ class BaleHandler:
                 self._send(chat_id, str(exc))
                 return
             self._clear_state(db, tenant.id, bale_id)
+            logger.info(
+                "cart_add tenant_id=%s customer_id=%s product_id=%s qty=%d chat_id=%s",
+                tenant.id, customer.id, product.id, qty, chat_id,
+            )
             self._send(chat_id, f"«{product.name}» به سبد اضافه شد ✅")
             self._show_cart(db, tenant, customer, chat_id)
             return
@@ -677,6 +714,10 @@ class BaleHandler:
             except ValueError as exc:
                 self._send(chat_id, str(exc))
                 return
+            logger.info(
+                "cart_updated tenant_id=%s customer_id=%s product_id=%s action=%s chat_id=%s",
+                tenant.id, customer.id, pid_int, action, chat_id,
+            )
             self._show_cart(db, tenant, customer, chat_id, message_id)
             return
         if data == "checkout:confirm":
@@ -697,6 +738,10 @@ class BaleHandler:
                 self._send(chat_id, str(exc))
                 return
             self._clear_state(db, tenant.id, bale_id)
+            logger.info(
+                "order_created tenant_id=%s customer_id=%s order_number=%s grand_total=%d channel=bale_bot chat_id=%s",
+                tenant.id, customer.id, order.order_number, order.grand_total_toman, chat_id,
+            )
             self._send(
                 chat_id,
                 self._payment_instructions(db, tenant, order),
@@ -743,7 +788,7 @@ class BaleHandler:
             return
 
         # --- ادمین ---
-        if data.startswith("admin:") or data.startswith(("verify:", "reject:", "processing:", "ship:", "deliver:", "cancelorder:", "cancelconfirm:")):
+        if data.startswith("admin:") or data.startswith(("verify:", "reject:", "receipt:approve:", "receipt:reject:", "processing:", "ship:", "deliver:", "cancelorder:", "cancelconfirm:")):
             if not self._is_admin(bale_id):
                 self._send(chat_id, "این بخش در دسترس نیست.")
                 return
@@ -794,6 +839,7 @@ class BaleHandler:
     def _handle_admin_callback(self, db, tenant, bale_id, chat_id, message_id, data: str) -> None:
         if data == "admin:menu":
             self._show_admin_menu(chat_id, message_id)
+            logger.info("admin_menu opened bale_id=%s chat_id=%s", bale_id, chat_id)
         elif data == "admin:add":
             self._set_state(db, tenant.id, bale_id, "admin_add_name", {})
             self._send(chat_id, f"افزودن محصول جدید — قدم ۱ از ۶\nنام محصول را وارد کنید:\n({BTN_CANCEL} برای لغو)")
@@ -813,8 +859,13 @@ class BaleHandler:
                 )
             except ValueError as exc:
                 self._send(chat_id, f"خطا در ثبت محصول: {exc}")
+                logger.error("product_create_failed bale_id=%s error=%s", bale_id, exc)
                 return
             self._clear_state(db, tenant.id, bale_id)
+            logger.info(
+                "product_created bale_id=%s admin_bale_id=%s product_id=%s name=%s price=%d stock=%d",
+                bale_id, bale_id, product.id, product.name, product.price_toman, product.stock_quantity,
+            )
             self._send(chat_id, f"محصول «{product.name}» ثبت شد ✅ و در وب و بات نمایش داده می‌شود.")
             self._admin_product_view(db, tenant, bale_id, chat_id, product)
         elif data == "admin:price_confirm":
@@ -868,6 +919,10 @@ class BaleHandler:
                 self._send(chat_id, "محصول یافت نشد.")
                 return
             catalog_service.set_active(db, product, not product.is_active, admin_bale_id=bale_id)
+            logger.info(
+                "admin_toggle_active bale_id=%s product_id=%s new_is_active=%s",
+                bale_id, pid, not product.is_active,
+            )
             self._admin_product_view(db, tenant, bale_id, chat_id, product, message_id)
         elif data.startswith("admin:delete_confirm:"):
             pid = int(data.split(":")[-1])
@@ -876,6 +931,7 @@ class BaleHandler:
                 self._send(chat_id, "محصول یافت نشد.")
                 return
             catalog_service.soft_delete(db, product, admin_bale_id=bale_id)
+            logger.info("admin_product_deleted bale_id=%s product_id=%s name=%s", bale_id, pid, product.name)
             self._send(chat_id, f"محصول «{product.name}» حذف شد و دیگر به مشتری نمایش داده نمی‌شود.")
             self._show_admin_menu(chat_id)
         elif data.startswith("admin:delete:"):
@@ -912,6 +968,7 @@ class BaleHandler:
             except ValueError as exc:
                 self._send(chat_id, str(exc))
                 return
+            logger.info("admin_payment_verified bale_id=%s order_number=%s", bale_id, number)
             self._send(chat_id, f"پرداخت سفارش {number} تأیید شد ✅ موجودی کسر شد.")
             notify_customer(db, db.get(Customer, order.customer_id),
                             f"پرداخت سفارش {number} تأیید شد ✅\nدر حال آماده‌سازی و ارسال پستی است.", client=self.client)
@@ -920,6 +977,26 @@ class BaleHandler:
             number = data[len("reject:"):]
             self._set_state(db, tenant.id, bale_id, "admin_reject_reason", {"order_number": number})
             self._send(chat_id, "دلیل رد پرداخت را وارد کنید، یا «-» بنویسید:")
+        elif data.startswith("receipt:approve:"):
+            number = data[len("receipt:approve:"):]
+            order = order_service.get_order_by_number(db, tenant.id, number)
+            if order is None:
+                self._send(chat_id, "سفارش یافت نشد.")
+                return
+            try:
+                order_service.verify_payment(db, order=order, verified_by=f"bale:{bale_id}")
+            except ValueError as exc:
+                self._send(chat_id, str(exc))
+                return
+            logger.info("receipt_approved bale_id=%s order_number=%s", bale_id, number)
+            self._send(chat_id, f"پرداخت سفارش {number} تأیید شد ✅ موجودی کسر شد.")
+            notify_customer(db, db.get(Customer, order.customer_id),
+                            f"پرداخت سفارش {number} توسط ادمین تأیید شد ✅\nسفارش در حال آماده‌سازی و ارسال پستی است.", client=self.client)
+            self._admin_order_view(db, tenant, chat_id, order, message_id)
+        elif data.startswith("receipt:reject:"):
+            number = data[len("receipt:reject:"):]
+            self._set_state(db, tenant.id, bale_id, "admin_reject_reason", {"order_number": number})
+            self._send(chat_id, "دلیل رد رسید را وارد کنید، یا «-» بنویسید:")
         elif data.startswith("processing:"):
             number = data[len("processing:"):]
             order = order_service.get_order_by_number(db, tenant.id, number)
@@ -931,6 +1008,7 @@ class BaleHandler:
             except ValueError as exc:
                 self._send(chat_id, str(exc))
                 return
+            logger.info("admin_order_processing bale_id=%s order_number=%s", bale_id, number)
             self._send(chat_id, f"سفارش {number} در حال آماده‌سازی است.")
             notify_customer(db, db.get(Customer, order.customer_id), f"سفارش {number} در حال آماده‌سازی است 📦", client=self.client)
             self._admin_order_view(db, tenant, chat_id, order, message_id)
@@ -945,6 +1023,7 @@ class BaleHandler:
                 self._send(chat_id, "سفارش یافت نشد.")
                 return
             order_service.mark_delivered(db, order=order, by=f"bale:{bale_id}")
+            logger.info("admin_order_delivered bale_id=%s order_number=%s", bale_id, number)
             self._send(chat_id, f"سفارش {number} تحویل داده شد ✅")
             notify_customer(db, db.get(Customer, order.customer_id), f"سفارش {number} تحویل داده شد ✅", client=self.client)
             self._admin_order_view(db, tenant, chat_id, order, message_id)
@@ -963,6 +1042,7 @@ class BaleHandler:
             except ValueError as exc:
                 self._send(chat_id, str(exc))
                 return
+            logger.info("admin_order_cancelled bale_id=%s order_number=%s", bale_id, number)
             self._send(chat_id, f"سفارش {number} لغو شد.")
             notify_customer(db, db.get(Customer, order.customer_id), f"سفارش {number} لغو شد.", client=self.client)
         else:
@@ -979,14 +1059,20 @@ class BaleHandler:
         new_value = sdata.get("new_value")
         try:
             if kind == "price":
+                old_price = product.price_toman
                 catalog_service.update_price(db, product, int(new_value), admin_bale_id=bale_id)
                 msg = f"قیمت «{product.name}» به {format_toman(product.price_toman)} تغییر کرد ✅"
+                logger.info("admin_price_changed bale_id=%s product_id=%s old_price=%d new_price=%d", bale_id, pid, old_price, product.price_toman)
             elif kind == "stock":
+                old_stock = product.stock_quantity
                 catalog_service.update_stock(db, product, int(new_value), admin_bale_id=bale_id)
                 msg = f"موجودی «{product.name}» به {product.stock_quantity} تغییر کرد ✅"
+                logger.info("admin_stock_changed bale_id=%s product_id=%s old_stock=%d new_stock=%d", bale_id, pid, old_stock, product.stock_quantity)
             else:
+                old_desc = product.description or ""
                 catalog_service.update_description(db, product, str(new_value or ""), admin_bale_id=bale_id)
                 msg = f"توضیحات «{product.name}» به‌روز شد ✅"
+                logger.info("admin_description_changed bale_id=%s product_id=%s old_desc_len=%d new_desc_len=%d", bale_id, pid, len(old_desc), len(str(new_value or "")))
         except ValueError as exc:
             self._send(chat_id, str(exc))
             return

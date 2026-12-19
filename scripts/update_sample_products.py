@@ -58,7 +58,7 @@ def main() -> int:
                 print(f"ایجاد شد: {item['name']} ({item['slug']})")
                 continue
 
-            # اسلاگ پایدار انگلیسی؛ فقط اگر اسلاگ دیگری با همان مقدار وجود ندارد.
+            # اسلاگ یونیکد (فارسی) — فقط اگر اسلاگ دیگری با همان مقدار وجود ندارد.
             conflict = db.scalar(
                 select(Product.id).where(
                     Product.tenant_id == tenant.id,

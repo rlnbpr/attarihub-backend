@@ -7,7 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 
-from app.api.v1 import auth, bale_webhook, cart, orders, products
+from app.api.v1 import addresses, auth, bale_webhook, cart, orders, products
 from app.core.config import get_settings
 from app.db.session import SessionLocal, init_db
 from app.services.seed_service import seed_sample_products
@@ -88,6 +88,7 @@ def create_app() -> FastAPI:
     app.include_router(auth.router, prefix=api_prefix)
     app.include_router(cart.router, prefix=api_prefix)
     app.include_router(orders.router, prefix=api_prefix)
+    app.include_router(addresses.router, prefix=api_prefix)
     app.include_router(bale_webhook.router, prefix=api_prefix)
 
     @app.get("/")

@@ -31,6 +31,7 @@ class Tenant(Base):
     products: Mapped[list["Product"]] = relationship(back_populates="tenant")
     customers: Mapped[list["Customer"]] = relationship(back_populates="tenant")
     orders: Mapped[list["Order"]] = relationship(back_populates="tenant")
+    addresses: Mapped[list["CustomerAddress"]] = relationship(back_populates="tenant")
 
     @property
     def settings(self) -> dict:
@@ -96,6 +97,7 @@ class Customer(Base):
     email_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     phone: Mapped[str | None] = mapped_column(String(20), nullable=True, index=True)
     phone_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     bale_user_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     bale_username: Mapped[str | None] = mapped_column(String(120), nullable=True)
     display_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -106,6 +108,7 @@ class Customer(Base):
 
     tenant: Mapped[Tenant] = relationship(back_populates="customers")
     orders: Mapped[list["Order"]] = relationship(back_populates="customer")
+    addresses: Mapped[list["CustomerAddress"]] = relationship(back_populates="customer")
 
     @property
     def primary_identifier(self) -> str | None:
@@ -346,3 +349,33 @@ class BaleConversationState(Base):
     @data.setter
     def data(self, value: dict) -> None:
         self.data_json = json.dumps(value, ensure_ascii=False)
+
+
+class CustomerAddress(Base):
+    """آدرس‌های مشتری برای Sav شده و انتخاب در چک‌اوت."""
+
+    __tablename__ = "customer_addresses"
+    __table_args__ = (
+        UniqueConstraint("customer_id", "title", name="uq_customer_address_title"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(
+        ForeignKey("tenant.id"), index=True, nullable=False
+    )
+    customer_id: Mapped[int] = mapped_column(
+        ForeignKey("customers.id"), index=True, nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(80), nullable=False)  # مثل: خانه، کار، …
+    full_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    address: Mapped[str] = mapped_column(String(1000), nullable=False)
+    postal_code: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    tenant: Mapped[Tenant] = relationship(back_populates="addresses")
+    customer: Mapped[Customer] = relationship(back_populates="addresses")

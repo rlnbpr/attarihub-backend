@@ -25,7 +25,7 @@ class BaleClient:
         return bool(self.token)
 
     def _url(self, method: str) -> str:
-        return f"{self.base_url}/{self.token}/{method}"
+        return f"{self.base_url}{self.token}/{method}"
 
     def request(self, method: str, payload: dict | None = None, timeout: float = 20.0) -> Any:
         if not self.configured:

@@ -37,4 +37,7 @@ def send_login_email(email: str, raw_token: str) -> None:
         resp = client.post("https://api.resend.com/emails", json=payload, headers=headers)
     if resp.status_code >= 400:
         logger.warning("Resend send failed status=%s body=%s", resp.status_code, resp.text[:500])
+        # در حالت توسعه، اگر ارسال ناموفق بود، اجازه بدهیم توکن در پاسخ برگردد
+        if not settings.is_production:
+            raise EmailNotConfigured("ارسال ایمیل ناموفق در محیط توسعه")
         raise RuntimeError("ارسال ایمیل ممکن نشد؛ دوباره تلاش کنید")

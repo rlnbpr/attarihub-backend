@@ -52,12 +52,14 @@ def normalize_email(raw: object) -> str | None:
 
 
 def slugify(text: str) -> str:
-    """اسلاگ ASCII از نام محصول؛ برای نام فارسی fallback یکتا تولید می‌کند."""
-    s = to_english_digits(text or "").lower().strip()
-    s = unicodedata.normalize("NFKD", s)
-    s = "".join(ch for ch in s if not unicodedata.combining(ch))
-    s = re.sub(r"[^a-z0-9]+", "-", s).strip("-")
-    s = re.sub(r"-{2,}", "-", s)[:60].strip("-")
+    """اسلاگ يونيكد برای لینک‌های محصول — حروف فارسی/عربي/لاتين و اعداد حفظ می‌شوند."""
+    s = to_english_digits(text or "").strip().lower()
+    s = s.replace("_", "-")
+    # حفظ حروف unicod (از جمله فارسی/عربي/لاتين)، اعداد، خط‌فاصله و فضا؛ بقیه را خط‌فاصله کن
+    s = re.sub(r"[^\w\s-]", "-", s, flags=re.UNICODE)
+    s = re.sub(r"[\s]+", "-", s)
+    s = re.sub(r"-{2,}", "-", s).strip("-")
+    s = s[:60].strip("-")
     if s:
         return s
     return f"product-{uuid.uuid4().hex[:8]}"

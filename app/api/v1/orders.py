@@ -1,7 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException
+import logging
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_customer, get_tenant
+from app.core.config import get_settings
 from app.db.session import get_db
 from app.models import Customer, Order, Tenant
 from app.schemas.order import (
@@ -11,9 +15,15 @@ from app.schemas.order import (
     PaymentReceiptIn,
 )
 from app.services import order_service
-from app.services.notify_service import notify_admins
+from app.services.bale_client import BaleClient
+from app.services.notify_service import notify_admins, get_bale_client
+from app.services.receipt_rate_limiter import receipt_rate_limiter
 
 router = APIRouter(prefix="/orders", tags=["orders"])
+
+MAX_RECEIPT_FILE_SIZE = 1 * 1024 * 1024  # 1 مگابایت
+
+logger = logging.getLogger(__name__)
 
 
 def _order_out(order: Order) -> OrderOut:
@@ -116,20 +126,92 @@ def get_order(order_number: str, db: Session = Depends(get_db), tenant: Tenant =
 
 
 @router.post("/{order_number}/payment-receipt", response_model=OrderOut)
-def submit_receipt(order_number: str, payload: PaymentReceiptIn, db: Session = Depends(get_db),
-                   tenant: Tenant = Depends(get_tenant), customer: Customer = Depends(get_current_customer)):
+async def submit_receipt(
+    order_number: str,
+    file: Annotated[UploadFile | None, File()] = None,
+    tracking_code: Annotated[str | None, Form()] = None,
+    receipt_note: Annotated[str | None, Form()] = None,
+    db: Session = Depends(get_db),
+    tenant: Tenant = Depends(get_tenant),
+    customer: Customer = Depends(get_current_customer),
+):
+    """ارسال رسید پرداخت با کد پیگیری و/یا تصویر (بزرگترین ۱ مگابایت، حداکثر ۲ رسید در دقیقه)."""
     order = order_service.get_customer_order(db, tenant.id, customer.id, order_number)
     if order is None:
         raise HTTPException(status_code=404, detail="سفارش یافت نشد")
+
+    # محدودیت نرخ: حداکثر ۲ رسید در دقیقه برای هر مشتری
+    if not receipt_rate_limiter.check(customer.id):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="تعداد رسید‌های ارسالی در یک دقیقه بیش از حد مجاز است. لطفاً بعداً تلاش کنید.",
+        )
+
+    receipt_file_id: str | None = None
+
+    if file is not None:
+        # بررسی اندازه فایل (حداکثر ۱ مگابایت)
+        content = await file.read()
+        if len(content) > MAX_RECEIPT_FILE_SIZE:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="حجم فایل ارسالی بیش از ۱ مگابایت است.",
+            )
+
+    if not tracking_code and not receipt_note and file is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="کد پیگیری یا عکس رسید یا توضیحات لازم است",
+        )
+
     try:
         order_service.submit_payment_receipt(
-            db, order=order, tracking_code=payload.tracking_code, receipt_note=payload.receipt_note
+            db, order=order, tracking_code=tracking_code, receipt_file_id=receipt_file_id, receipt_note=receipt_note
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     db.refresh(order)
-    notify_admins(
-        f"رسید پرداخت ثبت شد\nشماره سفارش: {order.order_number}\n"
-        f"مبلغ: {order.grand_total_toman:,} تومان\nکد پیگیری اعلامی: {payload.tracking_code}"
-    )
+
+    # ارسال اطلاعات رسید به ادمین‌ها از طریق بله با دکمه تأیید و رد
+    _notify_admins_receipt(db, tenant, customer, order, tracking_code, receipt_note, receipt_file_id)
+
     return _order_out(order)
+
+
+def _notify_admins_receipt(
+    db: Session,
+    tenant: Tenant,
+    customer: Customer,
+    order: Order,
+    tracking_code: str | None,
+    receipt_note: str | None,
+    receipt_file_id: str | None,
+) -> None:
+    """ارسال اطلاعات رسید به ادمن‌ها از طریق بله با دکمه‌های تأیید و رد."""
+    settings = get_settings()
+    if not settings.bale_token_value or not settings.admin_bale_id_set:
+        return
+
+    client = get_bale_client()
+    text = (
+        f"رسید پرداخت جدید\n"
+        f"شماره سفارش: {order.order_number}\n"
+        f"مصرف‌کننده: {customer.email or customer.phone or '-'}\n"
+        f"مبلغ: {order.grand_total_toman:,} تومان\n"
+        f"کد پیگیری: {tracking_code or '-'}\n"
+        f"توضیحات: {receipt_note or '-'}"
+    )
+    rows = [
+        [
+            ("✅ تأیید پرداخت", f"receipt:approve:{order.order_number}"),
+            ("❌ رد پرداخت", f"receipt:reject:{order.order_number}"),
+        ],
+        [
+            ("📦 مشاهده سفارش", f"admin:order:{order.order_number}"),
+        ],
+    ]
+    for admin_id in sorted(settings.admin_bale_id_set):
+        try:
+            client.send_message(admin_id, text, reply_markup={"inline_keyboard": rows})
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("notify admin %s receipt failed: %s", admin_id, exc)

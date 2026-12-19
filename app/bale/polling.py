@@ -1,6 +1,6 @@
 """اجرای بات بله با long polling — فقط با BALE_BOT_TOKEN در .env.
 
-اجرا از پوشه back-end:
+اجرای از پوشه back-end:
     python -m app.bale.polling
 یا:
     python run_bale_bot.py
@@ -9,6 +9,7 @@
 import logging
 import sys
 import time
+from pathlib import Path
 
 from app.core.config import get_settings
 from app.db.session import SessionLocal, init_db
@@ -16,7 +17,18 @@ from app.services.bale_client import BaleClient, BaleApiError
 from app.services.tenant_service import seed_default_tenant
 from app.bale.handlers import BaleHandler
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+_LOG_DIR = Path(__file__).resolve().parents[2] / "log"
+_LOG_DIR.mkdir(parents=True, exist_ok=True)
+_LOG_FILE = _LOG_DIR / "backend.log"
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    handlers=[
+        logging.FileHandler(_LOG_FILE, encoding="utf-8"),
+        logging.StreamHandler(),
+    ],
+)
 logger = logging.getLogger("bale.polling")
 
 

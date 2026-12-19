@@ -1,8 +1,8 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, EmailStr
 
 
 class EmailRequestIn(BaseModel):
-    email: str
+    email: EmailStr
 
 
 class EmailRequestOut(BaseModel):
@@ -11,8 +11,19 @@ class EmailRequestOut(BaseModel):
 
 
 class EmailVerifyIn(BaseModel):
-    email: str
+    email: EmailStr
     token: str
+
+
+class RegisterCompleteIn(BaseModel):
+    email: EmailStr
+    token: str
+    password: str = Field(min_length=8, max_length=128)
+
+
+class LoginIn(BaseModel):
+    email: EmailStr
+    password: str
 
 
 class PhoneLoginIn(BaseModel):
