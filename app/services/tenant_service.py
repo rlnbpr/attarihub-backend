@@ -59,14 +59,16 @@ def ensure_default_settings(db: Session, tenant: Tenant) -> None:
         "bale_bot.link": settings.bale_bot_url,
     }
     for key, value in defaults.items():
-        # فقط اگر رکوردی نیست بساز؛ مقدار موجود دیتابیس (تغییر ادمین) دست نخورد
-        exists = db.scalar(
+        row = db.scalar(
             select(ShopSetting).where(
                 ShopSetting.tenant_id == tenant.id, ShopSetting.key == key
             )
         )
-        if exists is None:
+        if row is None:
             db.add(ShopSetting(tenant_id=tenant.id, key=key, value=value))
+        else:
+            #_ENV متغیر سرور برiểuج دیتابیس precedence دارد؛ هر بار راه‌اندازی از env بروزرسانی شود
+            row.value = value
     db.commit()
 
 

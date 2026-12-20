@@ -5,7 +5,9 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
+from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.v1 import addresses, auth, bale_webhook, cart, orders, products
 from app.core.config import get_settings
@@ -90,6 +92,20 @@ def create_app() -> FastAPI:
     app.include_router(orders.router, prefix=api_prefix)
     app.include_router(addresses.router, prefix=api_prefix)
     app.include_router(bale_webhook.router, prefix=api_prefix)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_exception_handler(request: Request, exc: RequestValidationError):
+        logger.error(
+            "VALIDATION ERROR %s %s %s -> 422 errors=%s",
+            request.client.host if request.client else "-",
+            request.method,
+            request.url.path,
+            exc.errors(),
+        )
+        return JSONResponse(
+            status_code=422,
+            content={"detail": exc.errors()},
+        )
 
     @app.get("/")
     def root() -> dict:
