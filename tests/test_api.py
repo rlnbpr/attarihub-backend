@@ -1,3 +1,4 @@
+import re
 from sqlalchemy import func, select
 
 from app.models import Customer, Order, Product, Tenant
@@ -115,7 +116,7 @@ def test_cart_and_order_web_flow(client, auth_headers, db):
     )
     assert order_resp.status_code == 201, order_resp.text
     order = order_resp.json()
-    assert order["order_number"].startswith("AH-")
+    assert re.match(r"^\d{8}-\d{6}$", order["order_number"])
     assert order["subtotal_toman"] == product["price_toman"] * 2
     assert order["shipping_total_toman"] == 50000
     assert order["grand_total_toman"] == order["subtotal_toman"] + 50000

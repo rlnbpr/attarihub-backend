@@ -2,6 +2,7 @@ import secrets
 import string
 from datetime import datetime, timezone
 
+import jdatetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -36,13 +37,12 @@ def _history(db: Session, order: Order, note: str | None = None, created_by: str
 
 
 def _generate_order_number(db: Session) -> str:
-    suffix_alphabet = string.ascii_uppercase + string.digits
-    for _ in range(20):
-        date_part = datetime.now(timezone.utc).strftime("%Y%m%d")
-        suffix = "".join(secrets.choice(suffix_alphabet) for _ in range(6))
-        candidate = f"AH-{date_part}-{suffix}"
-        if not db.scalar(select(Order.id).where(Order.order_number == candidate)):
-            return candidate
+    now_tehran = jdatetime.datetime.now()
+    date_part = now_tehran.strftime("%Y%m%d")
+    suffix = "".join(secrets.choice(string.digits) for _ in range(6))
+    candidate = f"{date_part}-{suffix}"
+    if not db.scalar(select(Order.id).where(Order.order_number == candidate)):
+        return candidate
     raise RuntimeError("ساخت شماره سفارش یکتا ممکن نشد")
 
 

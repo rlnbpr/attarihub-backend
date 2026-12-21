@@ -21,6 +21,7 @@ from app.schemas.auth import (
 )
 from app.services import auth_service
 from app.services.email_service import EmailNotConfigured, send_login_email
+from app.services.notify_service import notify_admins
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -104,6 +105,11 @@ def complete_registration(payload: RegisterCompleteIn, db: Session = Depends(get
         customer = auth_service.complete_registration(db, tenant, payload.email, payload.token, payload.password)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    notify_admins(
+        f"مشتری جدید در وب ثبت‌نام کرد\n"
+        f"ایمیل: {customer.email}\n"
+        f"شناسه مشتری: {customer.id}"
+    )
     return _issue_tokens(customer, tenant)
 
 

@@ -1,5 +1,5 @@
 import logging
-
+import threading
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -7,6 +7,9 @@ from app.core.config import get_settings
 from app.models import ShopSetting, Tenant
 
 logger = logging.getLogger(__name__)
+
+_settings_cache: dict[int, dict] = {}
+_settings_cache_lock = threading.Lock()
 
 
 def get_default_tenant(db: Session) -> Tenant:
@@ -46,6 +49,9 @@ def set_setting(db: Session, tenant_id: int, key: str, value: str, commit: bool 
         row.value = value
     if commit:
         db.commit()
+    # کش را برای این تنانت معتبر نیست می‌کند تا خواندن بعدی از دیتابیس بگیرد
+    with _settings_cache_lock:
+        _settings_cache.pop(tenant_id, None)
 
 
 def ensure_default_settings(db: Session, tenant: Tenant) -> None:
@@ -67,9 +73,12 @@ def ensure_default_settings(db: Session, tenant: Tenant) -> None:
         if row is None:
             db.add(ShopSetting(tenant_id=tenant.id, key=key, value=value))
         else:
-            #_ENV متغیر سرور برiểuج دیتابیس precedence دارد؛ هر بار راه‌اندازی از env بروزرسانی شود
+            # متغیر محیطی سرور برExpression دیتابیس precedence دارد
             row.value = value
     db.commit()
+    # کش را معتبر نیست می‌کند تا خواندن بعدی از دیتابیس بگیرد (brook env متغیرها applied شده‌اند)
+    with _settings_cache_lock:
+        _settings_cache.pop(tenant.id, None)
 
 
 def seed_default_tenant(db: Session) -> Tenant:
@@ -79,11 +88,17 @@ def seed_default_tenant(db: Session) -> Tenant:
 
 
 def shop_settings(db: Session, tenant: Tenant) -> dict:
+    # اگر در کش وجود دارد، از دیتابیس خواندن را رد می‌کند (تا ریستارت یا تغییر تنظیمات)
+    with _settings_cache_lock:
+        cached = _settings_cache.get(tenant.id)
+    if cached is not None:
+        return cached
+
     try:
         fee = int(get_setting(db, tenant.id, "shipping.flat_fee_toman", "0") or 0)
     except ValueError:
         fee = get_settings().default_shipping_fee_toman
-    return {
+    data = {
         "shipping_method": get_setting(db, tenant.id, "shipping.method", "postal") or "postal",
         "shipping_fee_toman": fee,
         "card_to_card_number": get_setting(db, tenant.id, "card_to_card.number", ""),
@@ -91,3 +106,7 @@ def shop_settings(db: Session, tenant: Tenant) -> dict:
         "support_contact": get_setting(db, tenant.id, "support_contact", ""),
         "bale_bot_url": get_setting(db, tenant.id, "bale_bot.link", ""),
     }
+
+    with _settings_cache_lock:
+        _settings_cache[tenant.id] = data
+    return data
