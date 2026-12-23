@@ -36,6 +36,7 @@ def _customer_out(customer: Customer) -> CustomerOut:
         phone_verified=customer.phone_verified,
         display_name=customer.display_name,
         bale_linked=bool(customer.bale_user_id),
+        is_admin=customer.is_admin,
     )
 
 

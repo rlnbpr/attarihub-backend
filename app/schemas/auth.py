@@ -48,3 +48,4 @@ class CustomerOut(BaseModel):
     phone_verified: bool = False
     display_name: str | None = None
     bale_linked: bool = False
+    is_admin: bool = False
