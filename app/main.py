@@ -47,10 +47,19 @@ async def lifespan(_app: FastAPI):
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(title="AttariHub API", version="0.1.0", lifespan=lifespan)
+    # Ensure production frontend origins are always allowed (in addition to env config).
+    recommended_origins = ["https://attarihub.ir", "https://www.attarihub.ir"]
+    configured_origins = settings.cors_origins
+    if configured_origins == ["*"]:
+        allow_origins = ["*"]
+        allow_credentials = False
+    else:
+        allow_origins = list(dict.fromkeys(configured_origins + recommended_origins))
+        allow_credentials = True
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.cors_origins,
-        allow_credentials=False,
+        allow_origins=allow_origins,
+        allow_credentials=allow_credentials,
         allow_methods=["*"],
         allow_headers=["*"],
     )
