@@ -36,5 +36,17 @@ def get_current_customer(
     return customer
 
 
+def get_admin_customer(
+    customer: Customer = Depends(get_current_customer),
+) -> Customer:
+    """کاربری که باید نقش ادمین داشته باشد؛ در غیر این صورت 403."""
+    if not customer.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="دسترسی مجاز نیست؛ این API فقط برای ادمین‌ها",
+        )
+    return customer
+
+
 def value_error_to_http(exc: ValueError) -> HTTPException:
     return HTTPException(status_code=400, detail=str(exc))

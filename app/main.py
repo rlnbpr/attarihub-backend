@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.staticfiles import StaticFiles
 
 from app.api.v1 import addresses, auth, bale_webhook, cart, orders, products
 from app.core.config import get_settings
@@ -92,6 +93,15 @@ def create_app() -> FastAPI:
     app.include_router(orders.router, prefix=api_prefix)
     app.include_router(addresses.router, prefix=api_prefix)
     app.include_router(bale_webhook.router, prefix=api_prefix)
+
+    # سرو کردن تصاویر آپلودشده از پوشه CDN در مسیر /cdn
+    cdn_dir = Path(get_settings().cdn_dir)
+    try:
+        cdn_dir.mkdir(parents=True, exist_ok=True)
+        app.mount("/cdn", StaticFiles(directory=cdn_dir), name="cdn")
+        logger.info("cdn mounted at /cdn -> %s", cdn_dir)
+    except OSError as exc:
+        logger.warning("cdn mount skipped dir=%s error=%s", cdn_dir, exc)
 
     @app.exception_handler(RequestValidationError)
     async def validation_exception_handler(request: Request, exc: RequestValidationError):

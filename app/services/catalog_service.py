@@ -141,6 +141,7 @@ def create_product(
     slug: str | None = None,
     category_name: str | None = None,
     sort_order: int | None = None,
+    is_active: bool = True,
     admin_bale_id: str | None = None,
 ) -> Product:
     """محصول جدید همیشه به تنانت پیش‌فرض وصل می‌شود (tenant_id از تنانت پیش‌فرض)."""
@@ -183,7 +184,7 @@ def create_product(
         image_url=image_url or None,
         stock_quantity=stock_quantity,
         category_name=category_name,
-        is_active=True,
+        is_active=is_active,
         is_deleted=False,
         sort_order=sort_order,
     )
@@ -233,6 +234,69 @@ def update_image(db: Session, product: Product, image_url: str | None, admin_bal
     _audit(db, product.tenant_id, admin_bale_id, "product.update_image", "product", str(product.id), {})
     db.commit()
     db.refresh(product)
+    return product
+
+
+def update_product(
+    db: Session,
+    product: Product,
+    *,
+    name: str | None = None,
+    price_toman: int | None = None,
+    slug: str | None = None,
+    description: str | None = None,
+    unit_label: str | None = None,
+    image_url: str | None = None,
+    stock_quantity: int | None = None,
+    category_name: str | None = None,
+    is_active: bool | None = None,
+    sort_order: int | None = None,
+    admin_bale_id: str | None = None,
+) -> Product:
+    """به‌روزرسانی جزئی محصول؛ فیلدهای None دست‌نخورده می‌مانند."""
+    if name is not None and (not isinstance(name, str) or not name.strip()):
+        raise ValueError("نام محصول باید متن غیرخالی باشد")
+    if price_toman is not None and (not isinstance(price_toman, int) or price_toman <= 0):
+        raise ValueError("قیمت باید عدد صحیح مثبت (تومان) باشد")
+    if stock_quantity is not None and (not isinstance(stock_quantity, int) or stock_quantity < 0):
+        raise ValueError("موجودی باید عدد صحیح صفر یا بیشتر باشد")
+
+    changes: dict = {}
+    if name is not None:
+        changes["name"] = name.strip()
+        product.name = name.strip()
+    if price_toman is not None:
+        changes["price_toman"] = price_toman
+        product.price_toman = price_toman
+    if slug is not None:
+        changes["slug"] = slug
+        product.slug = slug
+    if description is not None:
+        changes["description"] = description
+        product.description = description
+    if unit_label is not None:
+        changes["unit_label"] = unit_label.strip()
+        product.unit_label = unit_label.strip()
+    if image_url is not None:
+        changes["image_url"] = image_url or None
+        product.image_url = image_url or None
+    if stock_quantity is not None:
+        changes["stock_quantity"] = stock_quantity
+        product.stock_quantity = stock_quantity
+    if category_name is not None:
+        changes["category_name"] = category_name
+        product.category_name = category_name
+    if is_active is not None:
+        changes["is_active"] = is_active
+        product.is_active = is_active
+    if sort_order is not None:
+        changes["sort_order"] = sort_order
+        product.sort_order = sort_order
+
+    if changes:
+        _audit(db, product.tenant_id, admin_bale_id, "product.update", "product", str(product.id), changes)
+        db.commit()
+        db.refresh(product)
     return product
 
 

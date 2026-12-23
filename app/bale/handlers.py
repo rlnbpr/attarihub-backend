@@ -512,6 +512,20 @@ class BaleHandler:
             self._set_state(db, tenant.id, bale_id, state, data)
             self._send(chat_id, f"توضیحات تازه «{product.name}» ثبت شود؟", reply_markup=inline([[("✅ ثبت توضیحات", "admin:desc_confirm")], [("❌ لغو", "cancel:state")]]))
             return True
+        if state == "admin_change_name":
+            if len(text.strip()) < 2:
+                self._send(chat_id, "نام محصول باید حداقل ۲ نویسه باشد. نام تازه را وارد کنید:")
+                return True
+            product = catalog_service.get_product_by_id(db, tenant.id, int(data.get("product_id") or 0), include_deleted=True)
+            if product is None:
+                self._clear_state(db, tenant.id, bale_id)
+                self._send(chat_id, "محصول یافت نشد.")
+                return True
+            data["new_value"] = text.strip()
+            self._set_state(db, tenant.id, bale_id, state, data)
+            self._send(chat_id, f"نام تازه «{product.name}» ← {data['new_value']} ثبت شود؟",
+                       reply_markup=inline([[("✅ ثبت نام", "admin:name_confirm")], [("❌ لغو", "cancel:state")]]))
+            return True
         if state == "admin_reject_reason":
             order = order_service.get_order_by_number(db, tenant.id, data.get("order_number") or "")
             if order is None:
@@ -620,6 +634,10 @@ class BaleHandler:
         chat_id = (cb.get("message") or {}).get("chat", {}).get("id") or bale_id
         message_id = (cb.get("message") or {}).get("message_id")
         data = cb.get("data") or ""
+        logger.info(
+            "callback_received bale_id=%s chat_id=%s data=%r state=%s",
+            bale_id, chat_id, data, self._get_state(db, tenant.id, bale_id)[0],
+        )
         self._answer(cb.get("id", ""))
 
         if data == "qty:noop":
@@ -814,7 +832,7 @@ class BaleHandler:
         )
         rows = [
             [("💲 تغییر قیمت", f"admin:price:{product.id}"), ("📦 تغییر موجودی", f"admin:stock:{product.id}")],
-            [("✏️ تغییر توضیحات", f"admin:desc:{product.id}")],
+            [("✏️ تغییر نام", f"admin:name:{product.id}"), ("✏️ تغییر توضیحات", f"admin:desc:{product.id}")],
             [("⏯ فعال/غیرفعال", f"admin:toggle:{product.id}"), ("🗑 حذف", f"admin:delete:{product.id}")],
             [("📋 همه محصولات", "admin:products")],
         ]
@@ -874,6 +892,8 @@ class BaleHandler:
             self._apply_admin_change(db, tenant, bale_id, chat_id, "stock")
         elif data == "admin:desc_confirm":
             self._apply_admin_change(db, tenant, bale_id, chat_id, "desc")
+        elif data == "admin:name_confirm":
+            self._apply_admin_change(db, tenant, bale_id, chat_id, "name")
         elif data == "admin:products":
             products = catalog_service.list_all_products(db, tenant.id)[:15]
             if not products:
@@ -912,6 +932,14 @@ class BaleHandler:
                 return
             self._set_state(db, tenant.id, bale_id, "admin_change_desc", {"product_id": pid})
             self._send(chat_id, "توضیحات تازه محصول را وارد کنید:")
+        elif data.startswith("admin:name:"):
+            pid = int(data.split(":")[-1])
+            product = catalog_service.get_product_by_id(db, tenant.id, pid, include_deleted=True)
+            if product is None:
+                self._send(chat_id, "محصول یافت نشد.")
+                return
+            self._set_state(db, tenant.id, bale_id, "admin_change_name", {"product_id": pid})
+            self._send(chat_id, f"نام فعلی «{product.name}»\nنام تازه را وارد کنید:")
         elif data.startswith("admin:toggle:"):
             pid = int(data.split(":")[-1])
             product = catalog_service.get_product_by_id(db, tenant.id, pid, include_deleted=True)
@@ -1068,6 +1096,11 @@ class BaleHandler:
                 catalog_service.update_stock(db, product, int(new_value), admin_bale_id=bale_id)
                 msg = f"موجودی «{product.name}» به {product.stock_quantity} تغییر کرد ✅"
                 logger.info("admin_stock_changed bale_id=%s product_id=%s old_stock=%d new_stock=%d", bale_id, pid, old_stock, product.stock_quantity)
+            elif kind == "name":
+                old_name = product.name
+                catalog_service.update_product(db, product, name=str(new_value), admin_bale_id=bale_id)
+                msg = f"نام «{old_name}» به «{product.name}» تغییر کرد ✅"
+                logger.info("admin_name_changed bale_id=%s product_id=%s old_name=%r new_name=%r", bale_id, pid, old_name, product.name)
             else:
                 old_desc = product.description or ""
                 catalog_service.update_description(db, product, str(new_value or ""), admin_bale_id=bale_id)

@@ -37,6 +37,12 @@ class Settings(BaseSettings):
 
     cors_allow_origins: str = "*"
 
+    # پوشه/CDN برای تصاویر محصولات آپلودشده (سرو می‌شود در /cdn)
+    cdn_dir: str = "/opt/source/cdn/attarihub"
+    # پایه URL عمومی تصاویر؛ اگر خالی است، از مسیر /cdn سرو می‌شود
+    cdn_url: str = ""
+    max_product_image_bytes: int = 5 * 1024 * 1024  # ۵ مگابایت
+
     @property
     def bale_token_value(self) -> str:
         return (self.bale_bot_token or self.bale_token or "").strip()
