@@ -22,18 +22,21 @@ def _audit(db: Session, tenant_id: int, admin_bale_id: str | None, action: str,
     )
 
 
-def list_active_products(db: Session, tenant_id: int) -> list[Product]:
-    return list(
-        db.scalars(
-            select(Product)
-            .where(
-                Product.tenant_id == tenant_id,
-                Product.is_active.is_(True),
-                Product.is_deleted.is_(False),
-            )
-            .order_by(Product.sort_order, Product.id)
+def list_active_products(db: Session, tenant_id: int, skip: int = 0, limit: int | None = None) -> list[Product]:
+    stmt = (
+        select(Product)
+        .where(
+            Product.tenant_id == tenant_id,
+            Product.is_active.is_(True),
+            Product.is_deleted.is_(False),
         )
+        .order_by(Product.sort_order, Product.id)
     )
+    if skip:
+        stmt = stmt.offset(skip)
+    if limit is not None:
+        stmt = stmt.limit(limit)
+    return list(db.scalars(stmt))
 
 
 def _like_pattern(term: str) -> str:

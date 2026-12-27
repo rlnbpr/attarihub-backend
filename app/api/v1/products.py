@@ -25,8 +25,13 @@ def health() -> dict:
 
 
 @router.get("/products", response_model=list[ProductPublicOut])
-def list_products(db: Session = Depends(get_db), tenant: Tenant = Depends(get_tenant)):
-    products = catalog_service.list_active_products(db, tenant.id)
+def list_products(
+    skip: int = 0,
+    limit: int = 100,
+    db: Session = Depends(get_db),
+    tenant: Tenant = Depends(get_tenant),
+):
+    products = catalog_service.list_active_products(db, tenant.id, skip=skip, limit=limit)
     return [
         ProductPublicOut(
             id=p.id,
@@ -40,6 +45,12 @@ def list_products(db: Session = Depends(get_db), tenant: Tenant = Depends(get_te
         )
         for p in products
     ]
+
+
+@router.get("/products/admin", response_model=list[ProductAdminOut], dependencies=[Depends(get_admin_customer)])
+def list_all_products_admin(db: Session = Depends(get_db), tenant: Tenant = Depends(get_tenant)):
+    products = catalog_service.list_all_products(db, tenant.id)
+    return [_product_to_admin_out(p) for p in products]
 
 
 @router.get("/products/search", response_model=list[ProductPublicOut])
