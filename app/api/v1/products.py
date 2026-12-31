@@ -1,6 +1,9 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+import threading
+
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_admin_customer, get_tenant
@@ -15,6 +18,9 @@ from app.schemas.product import (
 )
 from app.services import catalog_service, image_service
 from app.services.tenant_service import shop_settings
+
+_product_count_cache: dict[int, int] = {}
+_product_count_lock = threading.Lock()
 
 router = APIRouter(tags=["health", "shop"])
 
@@ -31,7 +37,16 @@ def list_products(
     db: Session = Depends(get_db),
     tenant: Tenant = Depends(get_tenant),
 ):
-    products = catalog_service.list_active_products(db, tenant.id)
+    stmt = (
+        select(Product)
+        .where(
+            Product.tenant_id == tenant.id,
+            Product.is_active.is_(True),
+            Product.is_deleted.is_(False),
+        )
+        .order_by(Product.sort_order, Product.id)
+    )
+    products = list(db.scalars(stmt))
     products = products[skip : skip + limit] if limit is not None else products[skip:]
     return [
         ProductPublicOut(
@@ -89,7 +104,17 @@ def newest_products(
     db: Session = Depends(get_db),
     tenant: Tenant = Depends(get_tenant),
 ):
-    products = catalog_service.list_newest_products(db, tenant.id, limit=limit)
+    stmt = (
+        select(Product)
+        .where(
+            Product.tenant_id == tenant.id,
+            Product.is_active.is_(True),
+            Product.is_deleted.is_(False),
+        )
+        .order_by(Product.created_at.desc(), Product.id.desc())
+        .limit(limit)
+    )
+    products = list(db.scalars(stmt))
     return [
         ProductPublicOut(
             id=p.id,
@@ -107,7 +132,20 @@ def newest_products(
 
 @router.get("/products/count", response_model=dict)
 def products_count(db: Session = Depends(get_db), tenant: Tenant = Depends(get_tenant)):
-    return {"count": catalog_service.get_product_count(db, tenant.id)}
+    with _product_count_lock:
+        cached = _product_count_cache.get(tenant.id)
+    if cached is not None:
+        return {"count": cached}
+    count = db.scalar(
+        select(func.count()).select_from(Product).where(
+            Product.tenant_id == tenant.id,
+            Product.is_active.is_(True),
+            Product.is_deleted.is_(False),
+        )
+    ) or 0
+    with _product_count_lock:
+        _product_count_cache[tenant.id] = count
+    return {"count": count}
 
 
 @router.get("/products/{slug}", response_model=ProductPublicOut)
@@ -203,7 +241,7 @@ async def admin_create_product(
         is_active=is_active_bool,
         admin_bale_id=str(admin.id),
     )
-    catalog_service.invalidate_product_count(tenant.id)
+    _product_count_cache.pop(tenant.id, None)
     return _product_to_admin_out(product)
 
 
@@ -235,7 +273,7 @@ def admin_create_product_json(
         sort_order=payload.sort_order,
         admin_bale_id=str(admin.id),
     )
-    catalog_service.invalidate_product_count(tenant.id)
+    _product_count_cache.pop(tenant.id, None)
     return _product_to_admin_out(product)
 
 
