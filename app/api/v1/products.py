@@ -31,7 +31,8 @@ def list_products(
     db: Session = Depends(get_db),
     tenant: Tenant = Depends(get_tenant),
 ):
-    products = catalog_service.list_active_products(db, tenant.id, skip=skip, limit=limit)
+    products = catalog_service.list_active_products(db, tenant.id)
+    products = products[skip : skip + limit] if limit is not None else products[skip:]
     return [
         ProductPublicOut(
             id=p.id,
