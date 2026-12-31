@@ -82,6 +82,33 @@ def search_products(
     ]
 
 
+@router.get("/products/newest", response_model=list[ProductPublicOut])
+def newest_products(
+    limit: int = 4,
+    db: Session = Depends(get_db),
+    tenant: Tenant = Depends(get_tenant),
+):
+    products = catalog_service.list_newest_products(db, tenant.id, limit=limit)
+    return [
+        ProductPublicOut(
+            id=p.id,
+            name=p.name,
+            slug=p.slug,
+            description=p.description,
+            unit_label=p.unit_label,
+            price_toman=p.price_toman,
+            image_url=p.image_url,
+            is_available=p.stock_quantity > 0,
+        )
+        for p in products
+    ]
+
+
+@router.get("/products/count", response_model=dict)
+def products_count(db: Session = Depends(get_db), tenant: Tenant = Depends(get_tenant)):
+    return {"count": catalog_service.get_product_count(db, tenant.id)}
+
+
 @router.get("/products/{slug}", response_model=ProductPublicOut)
 def get_product(slug: str, db: Session = Depends(get_db), tenant: Tenant = Depends(get_tenant)):
     from fastapi import HTTPException
@@ -175,6 +202,7 @@ async def admin_create_product(
         is_active=is_active_bool,
         admin_bale_id=str(admin.id),
     )
+    catalog_service.invalidate_product_count(tenant.id)
     return _product_to_admin_out(product)
 
 
@@ -206,6 +234,7 @@ def admin_create_product_json(
         sort_order=payload.sort_order,
         admin_bale_id=str(admin.id),
     )
+    catalog_service.invalidate_product_count(tenant.id)
     return _product_to_admin_out(product)
 
 

@@ -1,4 +1,5 @@
 import json
+import threading
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -22,7 +23,19 @@ def _audit(db: Session, tenant_id: int, admin_bale_id: str | None, action: str,
     )
 
 
-def list_active_products(db: Session, tenant_id: int, skip: int = 0, limit: int | None = None) -> list[Product]:
+def list_newest_products(db: Session, tenant_id: int, limit: int = 4) -> list[Product]:
+    return list(
+        db.scalars(
+            select(Product)
+            .where(
+                Product.tenant_id == tenant_id,
+                Product.is_active.is_(True),
+                Product.is_deleted.is_(False),
+            )
+            .order_by(Product.created_at.desc(), Product.id.desc())
+            .limit(limit)
+        )
+    )
     stmt = (
         select(Product)
         .where(
@@ -39,6 +52,33 @@ def list_active_products(db: Session, tenant_id: int, skip: int = 0, limit: int 
     return list(db.scalars(stmt))
 
 
+_product_count_cache: dict[int, int] = {}
+_product_count_lock = threading.Lock()
+
+
+def get_product_count(db: Session, tenant_id: int) -> int:
+    with _product_count_lock:
+        cached = _product_count_cache.get(tenant_id)
+    if cached is not None:
+        return cached
+    count = db.scalar(
+        select(func.count()).select_from(Product).where(
+            Product.tenant_id == tenant_id,
+            Product.is_active.is_(True),
+            Product.is_deleted.is_(False),
+        )
+    ) or 0
+    with _product_count_lock:
+        _product_count_cache[tenant_id] = count
+    return count
+
+
+def invalidate_product_count(tenant_id: int | None = None) -> None:
+    with _product_count_lock:
+        if tenant_id is None:
+            _product_count_cache.clear()
+        else:
+            _product_count_cache.pop(tenant_id, None)
 def _like_pattern(term: str) -> str:
     """Build a SQL LIKE pattern, escaping wildcard characters in the user term."""
     escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
