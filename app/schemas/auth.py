@@ -40,6 +40,13 @@ class RefreshIn(BaseModel):
     refresh_token: str
 
 
+class EmailSendIn(BaseModel):
+    to: EmailStr
+    subject: str
+    text: str | None = None
+    html: str | None = None
+
+
 class CustomerOut(BaseModel):
     id: int
     email: str | None = None

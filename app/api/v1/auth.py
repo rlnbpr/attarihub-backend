@@ -12,6 +12,7 @@ from app.schemas.auth import (
     CustomerOut,
     EmailRequestIn,
     EmailRequestOut,
+    EmailSendIn,
     EmailVerifyIn,
     LoginIn,
     PhoneLoginIn,
@@ -20,7 +21,7 @@ from app.schemas.auth import (
     TokenPairOut,
 )
 from app.services import auth_service
-from app.services.email_service import EmailNotConfigured, send_login_email
+from app.services.email_service import EmailNotConfigured, send_email, send_login_email
 from app.services.notify_service import notify_admins
 
 logger = logging.getLogger(__name__)
@@ -157,3 +158,23 @@ def me(customer: Customer = Depends(get_current_customer)):
 @router.post("/logout")
 def logout():
     return {"message": "از حساب خارج شدید؛ توکن را در کلاینت حذف کنید"}
+
+
+@router.post("/email/send", response_model=dict)
+def send_email_api(
+    payload: EmailSendIn,
+    customer: Customer = Depends(get_current_customer),
+):
+    """ارسال ایمیل دلخواه (فقط کاربران وارد شده؛ کلید Resend سمت سرور می‌ماند)."""
+    try:
+        send_email(
+            to=payload.to,
+            subject=payload.subject,
+            text=payload.text,
+            html=payload.html,
+        )
+    except EmailNotConfigured as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {"message": "ایمیل با موفقیت ارسال شد"}
